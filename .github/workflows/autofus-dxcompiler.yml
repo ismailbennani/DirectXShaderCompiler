@@ -1,0 +1,60 @@
+# Builds dxcompiler.dll for Windows x64 from the commit a tag `autofus-<version>`
+# points to, and publishes it in the GitHub release of that tag, with its
+# SHA-256 and the licence of the source. The Autofus game client ships this
+# DLL beside its Windows program. A tag is pushed only once the commit it
+# points to has been reviewed.
+name: Build dxcompiler for Autofus
+
+on:
+  push:
+    tags: ["autofus-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      # The version of the build counts the commits since the last release,
+      # so the whole history is fetched.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Configure
+        run: >
+          cmake . -B build
+          -C cmake/caches/PredefinedParams.cmake
+          -DCMAKE_BUILD_TYPE=Release
+          -DHLSL_INCLUDE_TESTS=OFF
+          -DLLVM_INCLUDE_TESTS=OFF
+          -DSPIRV_BUILD_TESTS=OFF
+          -DHLSL_OFFICIAL_BUILD=ON
+          -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target dxcompiler -- /m
+
+      - name: Gather the files of the release
+        shell: bash
+        run: |
+          mkdir release
+          cp build/Release/bin/dxcompiler.dll release/
+          cp LICENSE.TXT release/LICENSE-dxcompiler.txt
+          cd release
+          sha256sum dxcompiler.dll LICENSE-dxcompiler.txt > SHA256SUMS
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --title "dxcompiler for Autofus $TAG" \
+            --notes "dxcompiler.dll for Windows x64, built from $GITHUB_SHA by this repository's workflow."
